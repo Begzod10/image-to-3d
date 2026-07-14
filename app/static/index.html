@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image to 3D</title>
+<script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0a0a0f; color: #fff; font-family: 'Segoe UI', sans-serif; min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
+h1 { margin: 40px 0 8px; font-size: 2rem; background: linear-gradient(135deg, #a78bfa, #60a5fa); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+p.sub { color: #888; margin-bottom: 32px; }
+.card { background: #13131a; border: 1px solid #2a2a3a; border-radius: 16px; padding: 32px; width: 500px; }
+.drop-zone { border: 2px dashed #3a3a5a; border-radius: 12px; padding: 48px 24px; text-align: center; cursor: pointer; transition: all 0.2s; position: relative; }
+.drop-zone:hover, .drop-zone.drag { border-color: #a78bfa; background: #1a1a2e; }
+.drop-zone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.drop-zone .icon { font-size: 3rem; margin-bottom: 12px; }
+.drop-zone .label { color: #888; font-size: 0.95rem; }
+#preview { max-width: 100%; max-height: 200px; border-radius: 8px; margin-top: 16px; display: none; }
+button { width: 100%; margin-top: 20px; padding: 14px; background: linear-gradient(135deg, #7c3aed, #3b82f6); border: none; border-radius: 10px; color: #fff; font-size: 1rem; font-weight: 600; cursor: pointer; transition: opacity 0.2s; }
+button:hover { opacity: 0.85; }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+#status { margin-top: 16px; text-align: center; color: #a78bfa; min-height: 24px; font-size: 0.9rem; }
+#viewer { width: 500px; height: 400px; background: #0d0d18; border: 1px solid #2a2a3a; border-radius: 16px; margin-top: 24px; display: none; position: relative; }
+#download { display: none; margin-top: 12px; text-align: center; }
+#download a { color: #60a5fa; text-decoration: none; font-size: 0.9rem; }
+#download a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<h1>Image → 3D</h1>
+<p class="sub">Powered by TripoSR · RTX 3050</p>
+
+<div class="card">
+  <div class="drop-zone" id="dropZone">
+    <input type="file" id="fileInput" accept="image/*">
+    <div class="icon">🖼️</div>
+    <div class="label">Drop an image here or click to upload</div>
+    <img id="preview">
+  </div>
+  <button id="convertBtn" disabled>Convert to 3D</button>
+  <div id="status"></div>
+</div>
+
+<div id="viewer"></div>
+<div id="download"><a id="downloadLink" href="#">⬇ Download .glb file</a></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const fileInput = document.getElementById('fileInput');
+const preview = document.getElementById('preview');
+const convertBtn = document.getElementById('convertBtn');
+const status = document.getElementById('status');
+const viewer = document.getElementById('viewer');
+const dropZone = document.getElementById('dropZone');
+
+let selectedFile = null;
+
+fileInput.addEventListener('change', e => {
+  selectedFile = e.target.files[0];
+  if (selectedFile) {
+    preview.src = URL.createObjectURL(selectedFile);
+    preview.style.display = 'block';
+    convertBtn.disabled = false;
+  }
+});
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('drag');
+  selectedFile = e.dataTransfer.files[0];
+  if (selectedFile) { preview.src = URL.createObjectURL(selectedFile); preview.style.display = 'block'; convertBtn.disabled = false; fileInput.files = e.dataTransfer.files; }
+});
+
+convertBtn.addEventListener('click', async () => {
+  if (!selectedFile) return;
+  convertBtn.disabled = true;
+  status.textContent = '⏳ Uploading image...';
+
+  const fd = new FormData();
+  fd.append('file', selectedFile);
+
+  try {
+    status.textContent = '🧠 Generating 3D model (30-60s)...';
+    const res = await fetch('/convert', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Error');
+
+    status.textContent = '✅ Done! Loading 3D viewer...';
+    showModel(data.model_url);
+    document.getElementById('downloadLink').href = data.model_url;
+    document.getElementById('download').style.display = 'block';
+  } catch (err) {
+    status.textContent = '❌ ' + err.message;
+    convertBtn.disabled = false;
+  }
+});
+
+function showModel(url) {
+  viewer.style.display = 'block';
+  viewer.innerHTML = '';
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setSize(500, 400);
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  viewer.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0d0d18);
+
+  const camera = new THREE.PerspectiveCamera(45, 500/400, 0.01, 100);
+  camera.position.set(0, 0.5, 2);
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;   // smoother glide, less jitter
+  controls.rotateSpeed = 0.6;      // slower, more controllable drag
+  controls.zoomSpeed = 0.8;
+  controls.panSpeed = 0.6;
+  controls.enablePan = false;      // avoid accidental drift off-center
+  controls.target.set(0, 0, 0);
+
+  // Balanced lighting so vertex-colored meshes read clearly instead of dark:
+  // soft sky/ground fill + a key light and a weaker opposite fill light.
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x444455, 1.2));
+  scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+  const key = new THREE.DirectionalLight(0xffffff, 2.2);
+  key.position.set(1, 2, 3);
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0xffffff, 1.0);
+  fill.position.set(-2, 1, -1.5);
+  scene.add(fill);
+
+  new GLTFLoader().load(url, gltf => {
+    const box = new THREE.Box3().setFromObject(gltf.scene);
+    const center = box.getCenter(new THREE.Vector3());
+    gltf.scene.position.sub(center);            // recenter model on origin
+    scene.add(gltf.scene);
+
+    // Auto-fit the camera to the model so the orbit pivot is at its center
+    // and the framing/zoom distance suit its actual size. This is what makes
+    // dragging feel natural regardless of how big/small the mesh comes out.
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const r = sphere.radius;
+    const dist = r / Math.sin((camera.fov * Math.PI / 180) / 2) * 1.2;
+    camera.position.set(0, r * 0.4, dist);
+    camera.near = dist / 100;
+    camera.far = dist * 100;
+    camera.updateProjectionMatrix();
+    controls.minDistance = r * 1.1;   // don't let the user zoom inside the mesh
+    controls.maxDistance = dist * 3;
+    controls.target.set(0, 0, 0);
+    controls.update();
+  });
+
+  (function animate() { requestAnimationFrame(animate); controls.update(); renderer.render(scene, camera); })();
+}
+</script>
+</body>
+</html>

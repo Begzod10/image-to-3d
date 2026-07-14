@@ -1,0 +1,24 @@
+# Python virtual environment (7.5 GB — never commit)
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Generated 3D conversion outputs
+app/outputs/
+
+# Logs
+*.log
+
+# Model weights / caches (downloaded at runtime)
+*.ckpt
+*.onnx
+.u2net/
+
+# OS / editor cruft
+.DS_Store
+*.swp
+
+# TripoSR upstream demo media (not needed to run)
+TripoSR/figures/
